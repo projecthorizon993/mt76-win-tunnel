@@ -1,0 +1,8 @@
+[package]
+name = "mt76-tunnel"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Wintun virtual internet tunnel and HTTP control plane for mt76_win_engine"
+
+[dependencies]

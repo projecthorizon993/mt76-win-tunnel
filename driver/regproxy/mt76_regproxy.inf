@@ -1,0 +1,86 @@
+; SPDX-License-Identifier: MIT
+; UMDF 2.0 user-mode register proxy for MediaTek MT7920 / MT7925 PCIe adapters.
+
+[Version]
+Signature   = "$Windows NT$"
+Class       = Mt76UserRadio
+ClassGuid   = {8f9b4c21-6a1d-4e3f-9b2a-1d7c5e3f7920}
+Provider    = %Provider%
+CatalogFile = mt76_regproxy.cat
+DriverVer   = 12/15/2026,0.1.0.0
+PnpLockdown = 1
+
+[ClassInstall32]
+AddReg = Class_AddReg
+
+[Class_AddReg]
+HKR,,,,%ClassName%
+HKR,,Icon,,"-5"
+
+[Manufacturer]
+%Provider% = Models, NTamd64.10.0...19041
+
+[Models.NTamd64.10.0...19041]
+%DeviceDescMt7920% = RegProxy, PCI\VEN_14C3&DEV_7920
+%DeviceDescMt7921% = RegProxy, PCI\VEN_14C3&DEV_7961
+%DeviceDescMt7922% = RegProxy, PCI\VEN_14C3&DEV_7922
+%DeviceDescMt7922% = RegProxy, PCI\VEN_14C3&DEV_0616
+%DeviceDescMt7925% = RegProxy, PCI\VEN_14C3&DEV_7925
+%DeviceDescMt7925% = RegProxy, PCI\VEN_14C3&DEV_0717
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+mt76_regproxy.dll = 1
+
+[DestinationDirs]
+RegProxy_Copy = 13
+
+[RegProxy.NT]
+CopyFiles = RegProxy_Copy
+Include   = WUDFRD.inf
+Needs     = WUDFRD.NT
+
+[RegProxy_Copy]
+mt76_regproxy.dll
+
+[RegProxy.NT.HW]
+Include = WUDFRD.inf
+Needs   = WUDFRD.NT.HW
+AddReg  = RegProxy_HwAddReg
+
+[RegProxy_HwAddReg]
+HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GA;;;BA)"
+HKR,"Interrupt Management\MessageSignaledInterruptProperties",MSISupported,0x00010001,1
+
+[RegProxy.NT.Services]
+AddService = WUDFRd, 0x000001fa, WUDFRD_ServiceInstall
+
+[WUDFRD_ServiceInstall]
+DisplayName   = %WudfRdDisplayName%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\WUDFRd.sys
+
+[RegProxy.NT.Wdf]
+UmdfService               = mt76_regproxy, RegProxy_Umdf
+UmdfServiceOrder          = mt76_regproxy
+UmdfDirectHardwareAccess  = AllowDirectHardwareAccess
+UmdfRegisterAccessMode    = RegisterAccessUsingUserModeMapping
+UmdfHostProcessSharing    = ProcessSharingDisabled
+
+[RegProxy_Umdf]
+UmdfLibraryVersion = 2.31.0
+ServiceBinary      = %13%\mt76_regproxy.dll
+
+[Strings]
+Provider          = "mt76-win-tunnel"
+ClassName         = "MediaTek mt76 User-Space Radios"
+DeviceDescMt7920  = "MediaTek MT7920 user-space register proxy"
+DeviceDescMt7921  = "MediaTek MT7921 user-space register proxy"
+DeviceDescMt7922  = "MediaTek MT7922 user-space register proxy"
+DeviceDescMt7925  = "MediaTek MT7925 / RZ717 user-space register proxy"
+DiskName          = "mt76 register proxy"
+WudfRdDisplayName = "Windows Driver Foundation - User-mode Driver Framework Reflector"

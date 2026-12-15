@@ -1,0 +1,72 @@
+name: Build & Test (Windows)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-all:
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Setup Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+          rustup default stable
+          cargo --version
+
+      - name: Build & Test Radio Engine (C++20 / CMake)
+        shell: pwsh
+        run: |
+          cmake -S radio-engine -B build/radio-engine -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build/radio-engine --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build/radio-engine -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build & Test Wintun Tunnel (Rust)
+        shell: pwsh
+        run: |
+          cargo test --manifest-path tunnel/Cargo.toml --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --manifest-path tunnel/Cargo.toml --release --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Settings UI (.NET 8)
+        shell: pwsh
+        run: |
+          dotnet build ui/Mt76Control.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build UMDF Register-Proxy Driver (WDK)
+        shell: pwsh
+        run: |
+          .\driver\regproxy\build.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage Release Artifacts
+        shell: pwsh
+        run: |
+          $stage = "build/stage"
+          New-Item -ItemType Directory -Force -Path "$stage/driver", "$stage/bin" | Out-Null
+          Copy-Item "driver/regproxy/build/mt76_regproxy.dll", "driver/regproxy/build/mt76_regproxy.inf" "$stage/driver/" -Force
+          Copy-Item "build/radio-engine/Release/mt76_win_engine.exe" "$stage/bin/" -Force
+          Copy-Item "tunnel/target/release/mt76-tunnel.exe" "$stage/bin/" -Force
+          Copy-Item "ui/bin/Release/net8.0-windows/Mt76Control.*" "$stage/bin/" -Force
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mt76-win-tunnel-windows-x64
+          path: build/stage
