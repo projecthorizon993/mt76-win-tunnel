@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "mt76_device.h"
 #include <iostream>
-#include <sstream>
 #include <string>
 
 namespace {
@@ -27,6 +26,10 @@ void print_status_json(const mt76::Mt76Device& dev) {
             << "\"driver_own\":" << (t.driver_own ? "true" : "false") << ","
             << "\"fw_loaded\":" << (t.fw_loaded ? "true" : "false") << ","
             << "\"dma_running\":" << (t.dma_running ? "true" : "false") << ","
+            << "\"detected_country\":\"" << t.detected_country << "\","
+            << "\"applied_tx_power_dbm\":" << t.applied_tx_power_dbm << ","
+            << "\"max_reg_power_dbm\":" << t.max_reg_power_dbm << ","
+            << "\"last_mcu_cmd\":" << t.last_mcu_cmd << ","
             << "\"tx_packets\":" << t.tx_packets << ","
             << "\"rx_packets\":" << t.rx_packets << ","
             << "\"country_code\":\"" << s.country_code << "\","
@@ -38,7 +41,8 @@ void print_status_json(const mt76::Mt76Device& dev) {
             << "\"aspm_enabled\":" << (s.aspm_enabled ? "true" : "false") << ","
             << "\"power_save\":" << (s.power_save ? "true" : "false") << ","
             << "\"monitor_mode\":" << (s.monitor_mode ? "true" : "false") << ","
-            << "\"eht_mlo_enabled\":" << (s.eht_mlo_enabled ? "true" : "false")
+            << "\"eht_mlo_enabled\":" << (s.eht_mlo_enabled ? "true" : "false") << ","
+            << "\"auto_detect\":" << (s.auto_detect ? "true" : "false")
             << "}\n"
             << std::flush;
 }
@@ -78,6 +82,7 @@ int main(int argc, char** argv) {
     return 1;
   }
 
+  dev.auto_detect_and_apply(&err);
   if (probe_only) {
     print_status_json(dev);
     return 0;
@@ -91,6 +96,9 @@ int main(int argc, char** argv) {
     if (line == "quit" || line == "exit") break;
     if (line == "status") {
       print_status_json(dev);
+    } else if (line == "autodetect") {
+      dev.auto_detect_and_apply(&err);
+      print_status_json(dev);
     } else if (line.rfind("set_power ", 0) == 0) {
       auto s = dev.settings();
       s.tx_power_dbm = static_cast<uint32_t>(std::stoul(line.substr(10)));
@@ -99,6 +107,11 @@ int main(int argc, char** argv) {
       } else {
         print_status_json(dev);
       }
+    } else if (line.rfind("set_country ", 0) == 0) {
+      auto s = dev.settings();
+      s.country_code = line.substr(12, 2);
+      dev.apply_settings(s, &err);
+      print_status_json(dev);
     } else if (line.rfind("set_aspm ", 0) == 0) {
       auto s = dev.settings();
       s.aspm_enabled = (line.substr(9) == "1" || line.substr(9) == "true");

@@ -1,8 +1,47 @@
 /* SPDX-License-Identifier: MIT */
 #include "mt76_device.h"
 #include "firmware_loader.h"
+#include <algorithm>
+#include <cctype>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 namespace mt76 {
+
+std::string detect_system_country_code() {
+#ifdef _WIN32
+  GEOID geo = GetUserGeoID(GEOCLASS_NATION);
+  if (geo != GEOID_NOT_AVAILABLE) {
+    wchar_t iso[8] = {};
+    if (GetGeoInfoW(geo, GEO_ISO2, iso, 8, 0) > 0) {
+      std::string code;
+      for (int i = 0; i < 2 && iso[i] != L'\0'; ++i) {
+        code.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(iso[i]))));
+      }
+      if (code.size() == 2) return code;
+    }
+  }
+#endif
+  return "US";
+}
+
+uint32_t regulatory_max_power_dbm(const std::string& country_code, uint32_t band_ghz) {
+  std::string cc = country_code;
+  for (auto& ch : cc) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+
+  // FCC / North America: higher 2.4 & 5 GHz EIRP ceiling, 6 GHz LPI at 24 dBm
+  if (cc == "US" || cc == "CA" || cc == "TW") {
+    return (band_ghz == 6) ? 24u : 30u;
+  }
+  // ETSI / APAC typical ceilings
+  if (cc == "00") {
+    return 20u;
+  }
+  return (band_ghz == 2) ? 20u : 23u;
+}
 
 Mt76Device::Mt76Device(std::unique_ptr<IRegTransport> transport)
     : transport_(std::move(transport)) {}
@@ -33,8 +72,33 @@ bool Mt76Device::init(ChipFamily forced_family, std::string* err) {
     return false;
   }
 
+  telemetry_.detected_country = detect_system_country_code();
   configure_close_ops();
   return true;
+}
+
+bool Mt76Device::auto_detect_and_apply(std::string* err) {
+  RadioSettings s = settings_;
+  s.auto_detect = true;
+  s.country_code = detect_system_country_code();
+  telemetry_.detected_country = s.country_code;
+
+  if (telemetry_.chip == ChipFamily::MT7925) {
+    s.band_ghz = 5;
+    s.channel = 36;
+    s.channel_width = 160;
+    s.eht_mlo_enabled = true;
+  } else {
+    s.band_ghz = 5;
+    s.channel = 36;
+    s.channel_width = 80;
+    s.eht_mlo_enabled = false;
+  }
+
+  s.aspm_enabled = false;
+  s.power_save = false;
+  s.tx_power_dbm = regulatory_max_power_dbm(s.country_code, s.band_ghz);
+  return apply_settings(s, err);
 }
 
 bool Mt76Device::acquire_driver_own() {
@@ -57,16 +121,24 @@ void Mt76Device::configure_close_ops() {
                            ? regs::MT_CONN3_WFDMA_GLO_CFG
                            : regs::MT_CONN2_WFDMA_GLO_CFG;
   const uint32_t lpctl = (telemetry_.chip == ChipFamily::MT7925)
-                             ? regs::MT_CONN3_LPCTL
-                             : regs::MT_CONN2_LPCTL;
+                           ? regs::MT_CONN3_LPCTL
+                           : regs::MT_CONN2_LPCTL;
 
-  // Ensure WFDMA TX/RX stops and ownership returns to FW if client exits unexpectedly
   std::vector<RegOp> ops = {
       {glo, regs::MT_WFDMA_GLO_TX_DMA_EN | regs::MT_WFDMA_GLO_RX_DMA_EN, 4,
        RegOp::Kind::ClearBits},
       {lpctl, regs::MT_LPCTL_OWN_SET, 4, RegOp::Kind::Write},
   };
   transport_->set_close_ops(ops);
+}
+
+bool Mt76Device::send_mcu_command(const McuPacket& pkt) {
+  telemetry_.last_mcu_cmd = pkt.cmd_id;
+  mcu_history_.push_back(pkt);
+  if (transport_->bar_len() > regs::MT_MCU_CMD_SCRATCH + 4) {
+    return transport_->write32(regs::MT_MCU_CMD_SCRATCH, pkt.cmd_id);
+  }
+  return true;
 }
 
 uint32_t Mt76Device::remap_read32(uint32_t addr) {
@@ -126,8 +198,21 @@ bool Mt76Device::apply_settings(const RadioSettings& s, std::string* err) {
     return false;
   }
 
-  // Apply PCIe ASPM L0s/L1 setting directly in MAC PM register
-  if (s.aspm_enabled) {
+  RadioSettings effective = s;
+  if (effective.country_code.size() != 2) {
+    effective.country_code = detect_system_country_code();
+  }
+
+  // Clamp requested TX power to safe regional/EEPROM regulatory ceiling
+  const uint32_t reg_max = regulatory_max_power_dbm(effective.country_code, effective.band_ghz);
+  const uint32_t applied_dbm = std::min(effective.tx_power_dbm, reg_max);
+  const uint8_t half_dbm = static_cast<uint8_t>(applied_dbm * 2u);
+
+  telemetry_.max_reg_power_dbm = reg_max;
+  telemetry_.applied_tx_power_dbm = applied_dbm;
+
+  // 1. PCIe ASPM L0s/L1
+  if (effective.aspm_enabled) {
     transport_->clear_bits32(regs::MT_PCIE_MAC_PM,
                              regs::MT_PCIE_MAC_PM_L0S_DIS | regs::MT_PCIE_MAC_PM_L1_DIS);
   } else {
@@ -135,8 +220,8 @@ bool Mt76Device::apply_settings(const RadioSettings& s, std::string* err) {
                            regs::MT_PCIE_MAC_PM_L0S_DIS | regs::MT_PCIE_MAC_PM_L1_DIS);
   }
 
-  // Apply monitor / promiscuous RX filter bit
-  if (s.monitor_mode) {
+  // 2. Monitor / promiscuous RX filter
+  if (effective.monitor_mode) {
     transport_->clear_bits32(regs::MT_WF_RMAC_RFCR,
                              regs::MT_RFCR_DROP_PROMISC | regs::MT_RFCR_DROP_CTRL |
                                  regs::MT_RFCR_DROP_MGMT);
@@ -144,7 +229,34 @@ bool Mt76Device::apply_settings(const RadioSettings& s, std::string* err) {
     transport_->set_bits32(regs::MT_WF_RMAC_RFCR, regs::MT_RFCR_DROP_PROMISC);
   }
 
-  settings_ = s;
+  // 3. Dispatch MCU regulatory, TX power (0.5 dBm units), and power-save commands
+  const bool unified = (telemetry_.chip == ChipFamily::MT7925);
+  send_mcu_command({
+      mcu::UNI_CMD_SET_REG_DOMAIN,
+      unified,
+      {static_cast<uint8_t>(effective.country_code[0]),
+       static_cast<uint8_t>(effective.country_code[1]),
+       static_cast<uint8_t>(effective.band_ghz),
+       static_cast<uint8_t>(reg_max)},
+  });
+
+  send_mcu_command({
+      unified ? mcu::UNI_CMD_TXPOWER : static_cast<uint16_t>(mcu::CONN2_SET_TX_POWER_CTRL),
+      unified,
+      {static_cast<uint8_t>(effective.band_ghz), half_dbm,
+       static_cast<uint8_t>(effective.channel), static_cast<uint8_t>(effective.nss)},
+  });
+  if (transport_->bar_len() > regs::MT_MCU_TXP_SCRATCH + 4) {
+    transport_->write32(regs::MT_MCU_TXP_SCRATCH, half_dbm);
+  }
+
+  send_mcu_command({
+      unified ? mcu::UNI_CMD_POWER_CTRL : static_cast<uint16_t>(mcu::CONN2_SET_PS_PROFILE),
+      unified,
+      {static_cast<uint8_t>(effective.power_save ? 1 : 0)},
+  });
+
+  settings_ = effective;
   return true;
 }
 

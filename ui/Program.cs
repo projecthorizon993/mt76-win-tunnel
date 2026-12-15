@@ -33,8 +33,8 @@ sealed class MainForm : Form
     public MainForm()
     {
         Text = "mt76 Windows Control & Tunnel (MT7920 / MT7925)";
-        Width = 480;
-        Height = 460;
+        Width = 500;
+        Height = 490;
         BackColor = Color.FromArgb(24, 24, 28);
         ForeColor = Color.WhiteSmoke;
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -54,8 +54,8 @@ sealed class MainForm : Form
             Padding = new Padding(16),
             AutoSize = true
         };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54));
 
         AddRow(layout, "Status:", _statusLabel);
         AddRow(layout, "Country / Regdomain:", _countryBox);
@@ -75,15 +75,17 @@ sealed class MainForm : Form
         layout.SetColumnSpan(_mloCheck, 2);
 
         var btnPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 12, 0, 0) };
-        var applyBtn = new Button { Text = "Apply Settings", Width = 120, Height = 32, BackColor = Color.FromArgb(0, 120, 215), FlatStyle = FlatStyle.Flat };
-        var startBtn = new Button { Text = "Start Tunnel", Width = 110, Height = 32, BackColor = Color.FromArgb(16, 137, 62), FlatStyle = FlatStyle.Flat };
-        var stopBtn = new Button { Text = "Stop Tunnel", Width = 110, Height = 32, BackColor = Color.FromArgb(196, 43, 28), FlatStyle = FlatStyle.Flat };
+        var autoBtn = new Button { Text = "Auto-Detect", Width = 105, Height = 32, BackColor = Color.FromArgb(88, 86, 214), FlatStyle = FlatStyle.Flat };
+        var applyBtn = new Button { Text = "Apply", Width = 95, Height = 32, BackColor = Color.FromArgb(0, 120, 215), FlatStyle = FlatStyle.Flat };
+        var startBtn = new Button { Text = "Start Tunnel", Width = 105, Height = 32, BackColor = Color.FromArgb(16, 137, 62), FlatStyle = FlatStyle.Flat };
+        var stopBtn = new Button { Text = "Stop Tunnel", Width = 105, Height = 32, BackColor = Color.FromArgb(196, 43, 28), FlatStyle = FlatStyle.Flat };
 
+        autoBtn.Click += async (_, _) => await PostEmptyAsync("/autodetect");
         applyBtn.Click += async (_, _) => await ApplySettingsAsync();
         startBtn.Click += async (_, _) => await PostEmptyAsync("/tunnel/start");
         stopBtn.Click += async (_, _) => await PostEmptyAsync("/tunnel/stop");
 
-        btnPanel.Controls.AddRange(new Control[] { applyBtn, startBtn, stopBtn });
+        btnPanel.Controls.AddRange(new Control[] { autoBtn, applyBtn, startBtn, stopBtn });
         layout.Controls.Add(btnPanel);
         layout.SetColumnSpan(btnPanel, 2);
 
@@ -97,17 +99,36 @@ sealed class MainForm : Form
         panel.Controls.Add(ctrl);
     }
 
+    private void SyncUiFromJson(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var up = root.GetProperty("tunnel_up").GetBoolean();
+        var chip = root.GetProperty("chip").GetString();
+        var cc = root.GetProperty("country_code").GetString() ?? "US";
+        var applied = root.GetProperty("applied_tx_power_dbm").GetInt32();
+        var maxReg = root.GetProperty("max_reg_power_dbm").GetInt32();
+        _statusLabel.Text = $"{chip} | {(up ? "UP" : "STANDBY")} | {applied}/{maxReg} dBm ({cc})";
+        _statusLabel.ForeColor = up ? Color.LightGreen : Color.Gold;
+
+        _countryBox.Text = cc;
+        _channelBox.Value = Math.Clamp(root.GetProperty("channel").GetInt32(), 1, 233);
+        _powerBox.Value = Math.Clamp(root.GetProperty("tx_power_dbm").GetInt32(), 1, 30);
+        _bandBox.SelectedIndex = root.GetProperty("band_ghz").GetInt32() switch { 2 => 0, 6 => 2, _ => 1 };
+        _widthBox.SelectedIndex = root.GetProperty("channel_width").GetInt32() switch { 20 => 0, 40 => 1, 160 => 3, _ => 2 };
+        _nssBox.SelectedIndex = root.GetProperty("nss").GetInt32() == 1 ? 0 : 1;
+        _aspmCheck.Checked = root.GetProperty("aspm_enabled").GetBoolean();
+        _psCheck.Checked = root.GetProperty("power_save").GetBoolean();
+        _monCheck.Checked = root.GetProperty("monitor_mode").GetBoolean();
+        _mloCheck.Checked = root.GetProperty("eht_mlo_enabled").GetBoolean();
+    }
+
     private async Task RefreshStatusAsync()
     {
         try
         {
             var json = await _http.GetStringAsync("/status");
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            var up = root.GetProperty("tunnel_up").GetBoolean();
-            var chip = root.GetProperty("chip").GetString();
-            _statusLabel.Text = $"{chip} | Tunnel: {(up ? "UP" : "STANDBY")}";
-            _statusLabel.ForeColor = up ? Color.LightGreen : Color.Gold;
+            SyncUiFromJson(json);
         }
         catch
         {
@@ -136,8 +157,8 @@ sealed class MainForm : Form
         });
         try
         {
-            await _http.PostAsync("/settings", new StringContent(payload, Encoding.UTF8, "application/json"));
-            await RefreshStatusAsync();
+            var resp = await _http.PostAsync("/settings", new StringContent(payload, Encoding.UTF8, "application/json"));
+            SyncUiFromJson(await resp.Content.ReadAsStringAsync());
         }
         catch { await RefreshStatusAsync(); }
     }
@@ -146,8 +167,8 @@ sealed class MainForm : Form
     {
         try
         {
-            await _http.PostAsync(path, null);
-            await RefreshStatusAsync();
+            var resp = await _http.PostAsync(path, null);
+            SyncUiFromJson(await resp.Content.ReadAsStringAsync());
         }
         catch { await RefreshStatusAsync(); }
     }
