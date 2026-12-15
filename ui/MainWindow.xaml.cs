@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+using System.Diagnostics;
+using System.IO;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -11,15 +13,84 @@ namespace Mt76Control;
 public partial class MainWindow : Window
 {
     private readonly HttpClient _http = new() { BaseAddress = new Uri("http://127.0.0.1:7925") };
+    private Process? _tunnelProc;
+    private Process? _engineProc;
 
     public MainWindow()
     {
         InitializeComponent();
-        Loaded += async (_, _) => await RefreshStatusAsync();
+        Loaded += async (_, _) => await EnsureBackendAndRefreshAsync();
+        Closed += (_, _) => StopOwnedProcesses();
     }
 
     private void Close_Click(object sender, MouseButtonEventArgs e) => Close();
     private void Minimize_Click(object sender, MouseButtonEventArgs e) => WindowState = WindowState.Minimized;
+
+    private async Task EnsureBackendAndRefreshAsync()
+    {
+        try
+        {
+            SyncUiFromJson(await _http.GetStringAsync("/status"));
+            return;
+        }
+        catch { /* Backend not running yet; auto-launch bundled binaries. */ }
+
+        var baseDir = AppContext.BaseDirectory;
+        var engineExe = Path.Combine(baseDir, "mt76_win_engine.exe");
+        var tunnelExe = Path.Combine(baseDir, "mt76-tunnel.exe");
+        bool hasWintun = File.Exists(Path.Combine(baseDir, "wintun.dll"));
+
+        if (File.Exists(engineExe))
+        {
+            // Probe real regproxy first; if not bound yet, fall back to --mock
+            _engineProc = StartHidden(engineExe, "--probe") is { } probe && WaitExit(probe) == 0
+                ? StartHidden(engineExe, "")
+                : StartHidden(engineExe, "--mock --mt7925");
+        }
+
+        if (File.Exists(tunnelExe))
+        {
+            _tunnelProc = StartHidden(tunnelExe, hasWintun ? "" : "--mock");
+            await Task.Delay(350);
+        }
+
+        await RefreshStatusAsync();
+    }
+
+    private static Process? StartHidden(string exe, string args)
+    {
+        try
+        {
+            return Process.Start(new ProcessStartInfo
+            {
+                FileName = exe,
+                Arguments = args,
+                WorkingDirectory = Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+            });
+        }
+        catch { return null; }
+    }
+
+    private static int WaitExit(Process p)
+    {
+        p.WaitForExit(1500);
+        return p.HasExited ? p.ExitCode : -1;
+    }
+
+    private void StopOwnedProcesses()
+    {
+        foreach (var proc in new[] { _tunnelProc, _engineProc })
+        {
+            try
+            {
+                if (proc is { HasExited: false }) proc.Kill(true);
+            }
+            catch { }
+        }
+    }
 
     private void SyncUiFromJson(string json)
     {

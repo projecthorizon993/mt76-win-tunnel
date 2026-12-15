@@ -59,11 +59,18 @@ jobs:
         shell: pwsh
         run: |
           $stage = "build/stage"
-          New-Item -ItemType Directory -Force -Path "$stage/driver", "$stage/bin" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$stage/driver", "$stage/bin", "$stage/installer" | Out-Null
           Copy-Item "driver/regproxy/build/mt76_regproxy.dll", "driver/regproxy/build/mt76_regproxy.inf" "$stage/driver/" -Force
           Copy-Item "build/radio-engine/Release/mt76_win_engine.exe" "$stage/bin/" -Force
           Copy-Item "tunnel/target/release/mt76-tunnel.exe" "$stage/bin/" -Force
           Copy-Item "ui/bin/Release/net8.0-windows/Mt76Control.*" "$stage/bin/" -Force
+          Copy-Item "installer/install.ps1", "installer/uninstall.ps1" "$stage/installer/" -Force
+          Copy-Item "installer/Install.cmd" "$stage/Install.cmd" -Force
+
+          # Bundle signed Wintun amd64 DLL from WireGuard
+          Invoke-WebRequest -Uri "https://www.wintun.net/builds/wintun-0.14.1.zip" -OutFile "build/wintun.zip"
+          Expand-Archive -Path "build/wintun.zip" -DestinationPath "build/wintun" -Force
+          Copy-Item "build/wintun/wintun/bin/amd64/wintun.dll" "$stage/bin/wintun.dll" -Force
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
