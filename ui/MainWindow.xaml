@@ -1,0 +1,134 @@
+<Window x:Class="Mt76Control.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="mt76 Control" Width="500" Height="560"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="40" CornerRadius="14" GlassFrameThickness="0" ResizeBorderThickness="0"/>
+  </WindowChrome.WindowChrome>
+
+  <Border Background="{StaticResource WindowBg}" CornerRadius="14" BorderBrush="{StaticResource BorderStrong}" BorderThickness="1">
+    <Grid Margin="18,14,18,16">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+      </Grid.RowDefinitions>
+
+      <!-- macOS-style Titlebar -->
+      <Grid Grid.Row="0" Margin="0,0,0,14">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
+          <Ellipse Width="12" Height="12" Fill="#FF5F57" Margin="0,0,8,0" Cursor="Hand" MouseLeftButtonUp="Close_Click"/>
+          <Ellipse Width="12" Height="12" Fill="#FEBC2E" Margin="0,0,8,0" Cursor="Hand" MouseLeftButtonUp="Minimize_Click"/>
+          <Ellipse Width="12" Height="12" Fill="#28C840" Opacity="0.45"/>
+        </StackPanel>
+        <TextBlock Text="mt76 Control · MT7920 / MT7925" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Foreground="{StaticResource TextPrimary}" FontSize="13" FontWeight="SemiBold"/>
+      </Grid>
+
+      <!-- Status Pill Card -->
+      <Border Grid.Row="1" Style="{StaticResource GlassCard}" Margin="0,0,0,12">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <StackPanel>
+            <TextBlock Text="Adapter &amp; Tunnel Status" Foreground="{StaticResource TextMuted}" FontSize="11"/>
+            <TextBlock x:Name="StatusText" Text="Connecting to 127.0.0.1:7925..." Foreground="{StaticResource TextPrimary}" FontSize="13" FontWeight="SemiBold" Margin="0,2,0,0"/>
+          </StackPanel>
+          <Border x:Name="StatusBadge" Grid.Column="1" CornerRadius="10" Padding="10,4" VerticalAlignment="Center" Background="#28FF9F0A">
+            <TextBlock x:Name="StatusBadgeText" Text="STANDBY" Foreground="{StaticResource WarnAmber}" FontSize="11" FontWeight="SemiBold"/>
+          </Border>
+        </Grid>
+      </Border>
+
+      <!-- RF & Regulatory Card -->
+      <Border Grid.Row="2" Style="{StaticResource GlassCard}" Margin="0,0,0,12">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="150"/>
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="32"/>
+            <RowDefinition Height="32"/>
+            <RowDefinition Height="32"/>
+            <RowDefinition Height="32"/>
+            <RowDefinition Height="32"/>
+            <RowDefinition Height="32"/>
+          </Grid.RowDefinitions>
+
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="Country / Regulatory Domain" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+          <TextBox x:Name="CountryBox" Grid.Row="0" Grid.Column="1" Text="US" VerticalAlignment="Center"/>
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="Band" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+          <ComboBox x:Name="BandBox" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" SelectedIndex="1">
+            <ComboBoxItem Content="2.4 GHz"/>
+            <ComboBoxItem Content="5 GHz"/>
+            <ComboBoxItem Content="6 GHz (MT7925)"/>
+          </ComboBox>
+
+          <TextBlock Grid.Row="2" Grid.Column="0" Text="Channel" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+          <TextBox x:Name="ChannelBox" Grid.Row="2" Grid.Column="1" Text="36" VerticalAlignment="Center"/>
+
+          <TextBlock Grid.Row="3" Grid.Column="0" Text="Channel Width" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+          <ComboBox x:Name="WidthBox" Grid.Row="3" Grid.Column="1" VerticalAlignment="Center" SelectedIndex="2">
+            <ComboBoxItem Content="20 MHz"/>
+            <ComboBoxItem Content="40 MHz"/>
+            <ComboBoxItem Content="80 MHz"/>
+            <ComboBoxItem Content="160 MHz"/>
+          </ComboBox>
+
+          <TextBlock Grid.Row="4" Grid.Column="0" Text="TX Power Limit (1–30 dBm)" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+          <TextBox x:Name="PowerBox" Grid.Row="4" Grid.Column="1" Text="20" VerticalAlignment="Center"/>
+
+          <TextBlock Grid.Row="5" Grid.Column="0" Text="Spatial Streams (NSS)" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+          <ComboBox x:Name="NssBox" Grid.Row="5" Grid.Column="1" VerticalAlignment="Center" SelectedIndex="1">
+            <ComboBoxItem Content="1x1"/>
+            <ComboBoxItem Content="2x2"/>
+          </ComboBox>
+        </Grid>
+      </Border>
+
+      <!-- Hardware & Radio Toggles Card -->
+      <Border Grid.Row="3" Style="{StaticResource GlassCard}" Margin="0,0,0,14">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="30"/>
+            <RowDefinition Height="30"/>
+            <RowDefinition Height="30"/>
+            <RowDefinition Height="30"/>
+          </Grid.RowDefinitions>
+
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="PCIe ASPM (L0s / L1)" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+          <CheckBox x:Name="AspmToggle" Grid.Row="0" Grid.Column="1" Style="{StaticResource MacToggle}"/>
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="Firmware Runtime Power Save" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+          <CheckBox x:Name="PsToggle" Grid.Row="1" Grid.Column="1" Style="{StaticResource MacToggle}"/>
+
+          <TextBlock Grid.Row="2" Grid.Column="0" Text="Monitor / Promiscuous Mode" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+          <CheckBox x:Name="MonToggle" Grid.Row="2" Grid.Column="1" Style="{StaticResource MacToggle}"/>
+
+          <TextBlock Grid.Row="3" Grid.Column="0" Text="Wi-Fi 7 MLO (MT7925)" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
+          <CheckBox x:Name="MloToggle" Grid.Row="3" Grid.Column="1" Style="{StaticResource MacToggle}" IsChecked="True"/>
+        </Grid>
+      </Border>
+
+      <!-- Capsule Action Bar -->
+      <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+        <Button Content="Auto-Detect" Style="{StaticResource CapsuleButton}" Margin="0,0,8,0" Click="AutoDetect_Click"/>
+        <Button Content="Apply" Style="{StaticResource CapsulePrimary}" Margin="0,0,8,0" Click="Apply_Click"/>
+        <Button Content="Start Tunnel" Style="{StaticResource CapsuleButton}" Foreground="{StaticResource SuccessGreen}" Margin="0,0,8,0" Click="StartTunnel_Click"/>
+        <Button Content="Stop Tunnel" Style="{StaticResource CapsuleButton}" Foreground="{StaticResource ErrorRed}" Click="StopTunnel_Click"/>
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>
